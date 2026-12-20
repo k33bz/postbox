@@ -5,7 +5,7 @@ clients connect with no mods, no resource pack. Mail is real: letters are book i
 postage is emeralds, and delivery takes time proportional to distance (unless you bribe
 the post office).
 
-**For Minecraft 26.3** (branch `main`), **26.2** (branch `26.2`) and **26.1.x** (branch `26.1`) · Java 25
+**For Minecraft 26.4.1** (branch `main`), **26.3** (branch `26.3`), **26.2** (branch `26.2`) and **26.1.x** (branch `26.1`) · Java 25
 
 | Branch | Minecraft | Status |
 |---|---|---|

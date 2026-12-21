@@ -1,7 +1,7 @@
 package com.k33bz.postbox;
 
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.ChatFormatting;
@@ -38,18 +38,18 @@ public final class PostboxCommands {
             // Dialog backends. Permission 0 — the dialog is the UI; these are its wiring.
             dispatcher.register(Commands.literal("postbox")
                     .then(Commands.literal("send")
-                            .then(Commands.argument("recipient", StringArgumentType.word())
-                                    .then(Commands.argument("extra", StringArgumentType.word())
-                                            .then(Commands.argument("book", StringArgumentType.word())
+                            .then(Commands.argument("recipient", StringArgument.word())
+                                    .then(Commands.argument("extra", StringArgument.word())
+                                            .then(Commands.argument("book", StringArgument.word())
                                                     .executes(ctx -> send(ctx, ""))
-                                                    .then(Commands.argument("message", StringArgumentType.greedyString())
+                                                    .then(Commands.argument("message", StringArgument.greedyString())
                                                             .executes(ctx -> send(ctx,
-                                                                    StringArgumentType.getString(ctx, "message"))))))))
+                                                                    StringArgument.getString(ctx, "message"))))))))
                     .then(Commands.literal("filter")
                             .executes(ctx -> filter(ctx, ""))
-                            .then(Commands.argument("search", StringArgumentType.greedyString())
+                            .then(Commands.argument("search", StringArgument.greedyString())
                                     .executes(ctx -> filter(ctx,
-                                            StringArgumentType.getString(ctx, "search")))))
+                                            StringArgument.getString(ctx, "search")))))
                     // Session-free SEND backend (permission 0). The command twin of the send
                     // dialog, but sourcing the recipient + extra postage from args and the letter
                     // from the WRITTEN/WRITABLE BOOK in the player's main hand — no dialog session.
@@ -57,11 +57,11 @@ public final class PostboxCommands {
                     // blocks=9, insufficient-funds reject WITHOUT consuming, overpay-halves-delay,
                     // hand-delivery-free, poste-restante), sending FROM the player's own mailbox.
                     .then(Commands.literal("testsend")
-                            .then(Commands.argument("recipient", StringArgumentType.word())
+                            .then(Commands.argument("recipient", StringArgument.word())
                                     .executes(ctx -> testSend(ctx, 0))
-                                    .then(Commands.argument("extraPostage", IntegerArgumentType.integer(0, 64))
+                                    .then(Commands.argument("extraPostage", IntegerArgument.integer(0, 64))
                                             .executes(ctx -> testSend(ctx,
-                                                    IntegerArgumentType.getInteger(ctx, "extraPostage"))))))
+                                                    IntegerArgument.getInteger(ctx, "extraPostage"))))))
                     // INBOX WITHDRAW backend (permission 0). Take one letter (FIFO) from the
                     // player's OWN inbox into their inventory, backfilling from the queue — the
                     // command twin of clicking a slot in the 3x3 GUI. Owner-only, same as the GUI.
@@ -87,7 +87,7 @@ public final class PostboxCommands {
         if (fromBox == null) {
             return 0;
         }
-        String recipient = StringArgumentType.getString(ctx, "recipient");
+        String recipient = StringArgument.getString(ctx, "recipient");
         // useHeldBook = true, message = "" — the letter is the written/writable book in main hand.
         return Sender.send(player, fromBox, recipient, Math.max(0, extraPostage), true,
                 "", Postbox.CONFIG) ? 1 : 0;
@@ -187,9 +187,9 @@ public final class PostboxCommands {
                     .withStyle(ChatFormatting.RED));
             return 0;
         }
-        String recipient = StringArgumentType.getString(ctx, "recipient");
-        int extra = (int) Math.round(parseDouble(StringArgumentType.getString(ctx, "extra")));
-        boolean book = Boolean.parseBoolean(StringArgumentType.getString(ctx, "book"));
+        String recipient = StringArgument.getString(ctx, "recipient");
+        int extra = (int) Math.round(parseDouble(StringArgument.getString(ctx, "extra")));
+        boolean book = Boolean.parseBoolean(StringArgument.getString(ctx, "book"));
         return Sender.send(player, usingBox, recipient, Math.max(0, extra), book,
                 message, Postbox.CONFIG) ? 1 : 0;
     }

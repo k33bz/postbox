@@ -78,6 +78,8 @@ public class Postbox implements ModInitializer {
                 }
                 if (player.isShiftKeyDown()) {
                     SendDialog.open(player, box, "");
+                } else if (box.pub) {
+                    QueueGui.open(player);
                 } else if (box.owner.equals(player.getUUID().toString())) {
                     InboxGui.open(player, box);
                 } else {

@@ -47,7 +47,7 @@ public final class Sender {
             }
         }
         for (Mail.Box b : Mail.store().boxes) {
-            if (b.ownerName.equalsIgnoreCase(name)) {
+            if (!b.pub && b.ownerName.equalsIgnoreCase(name)) {
                 return new Recipient(b.owner, b.ownerName, false);
             }
         }
@@ -69,7 +69,9 @@ public final class Sender {
         }
         TreeMap<String, String> offline = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (Mail.Box b : Mail.store().boxes) {
-            offline.put(b.ownerName, b.owner);
+            if (!b.pub) {
+                offline.put(b.ownerName, b.owner);
+            }
         }
         offline.putAll(usercacheNames(server));
         for (Map.Entry<String, String> e : offline.entrySet()) {

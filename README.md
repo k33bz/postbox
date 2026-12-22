@@ -29,6 +29,19 @@ Admins can hand out heads with:
 /give @p player_head[profile={name:"RainbowMailbox",properties:[{name:"textures",value:"<texture from MailboxHead.java>"}]}]
 ```
 
+### Public mailboxes
+
+An operator (or the console) can raise a mailbox that belongs to nobody:
+
+```
+/postbox raise <x> <y> <z> <name>
+```
+
+It places an end rod at that spot and a mailbox labelled `<name>'s Mailbox` on it. Anyone who
+clicks it sees their **own** waiting letters and takes them there, which is how a player with no
+mailbox of their own reads mail. Sneak-click opens the send form as usual. A creative-mode
+operator removes it by breaking the end rod.
+
 ## Using a mailbox
 
 - **Right-click** (owner only): opens the 3×3 **inbox**. Up to 9 letters; taking one

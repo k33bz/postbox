@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- **Rainbow mail notice.** The login notice and the arrival actionbar now read `You've got mail` in bold rainbow colours (one colour per letter, red through violet) instead of gold `You have mail.`; the login notice keeps its count, `You've got mail (N)`. Unit tested (`NoticeTextTest`).
+- **Outbox requests can bring their own book.** A drop-file in `config/postbox_outbox/` may now carry `title` and `pages` (a list of strings). When `pages` is present the letter is a book with exactly those pages and that title; otherwise `body` is folded as before. `body` is folded every 640 characters, which is more than a book page displays, so a mod sending a long letter should send `pages`. Titles are capped at 32 characters, pages at 50 of 1024 characters each.
+
 ## 0.1.3
 
 Same release on every line: `main` (26.3), `26.2` and `26.1` (26.1.2).

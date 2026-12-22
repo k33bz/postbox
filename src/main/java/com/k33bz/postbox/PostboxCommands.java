@@ -21,6 +21,8 @@ import java.util.Locale;
  *   <li>{@code /postbox testsend <recipient> [extraPostage]} — permission-0, session-free send
  *       twin: mails the held book via the same {@link Sender#send} economy path (for headless
  *       drivers that cannot open the dialog).</li>
+ *   <li>{@code /postbox raise <pos> <name>} — operators and the console: raise a public mailbox
+ *       that no player owns; anyone collects their own waiting letters there.</li>
  *   <li>{@code /postbox take} — permission-0, withdraws one letter (FIFO) from the caller's own
  *       inbox via the same {@link InboxGui#takeOne} path as the 3x3 GUI.</li>
  * </ul>
@@ -66,8 +68,35 @@ public final class PostboxCommands {
                     // player's OWN inbox into their inventory, backfilling from the queue — the
                     // command twin of clicking a slot in the 3x3 GUI. Owner-only, same as the GUI.
                     .then(Commands.literal("take")
-                            .executes(PostboxCommands::take)));
+                            .executes(PostboxCommands::take))
+                    // Operators and the console: raise a PUBLIC mailbox that no player owns.
+                    // Anyone who clicks it collects their own waiting letters.
+                    .then(Commands.literal("raise")
+                            .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                            .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                                    .then(Commands.argument("name", StringArgumentType.greedyString())
+                                            .executes(PostboxCommands::raise)))));
         });
+    }
+
+    private static int raise(CommandContext<CommandSourceStack> ctx)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        String name = StringArgumentType.getString(ctx, "name");
+        if (!PublicBoxes.validName(name)) {
+            ctx.getSource().sendFailure(Component.literal(
+                    "Name must be 1-" + PublicBoxes.MAX_NAME + " letters, digits, spaces, _ or -."));
+            return 0;
+        }
+        net.minecraft.core.BlockPos pos =
+                net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(ctx, "pos");
+        Mail.Box box = Mailboxes.raisePublic(ctx.getSource().getLevel(), pos, name);
+        if (box == null) {
+            ctx.getSource().sendFailure(Component.literal("A mailbox already stands there."));
+            return 0;
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                "Public mailbox '%s' raised at %d %d %d.", box.ownerName, box.x, box.y, box.z)), true);
+        return 1;
     }
 
     /**
@@ -103,6 +132,23 @@ public final class PostboxCommands {
             ctx.getSource().sendFailure(Component.literal("Players only."));
             return 0;
         }
+        // At a PUBLIC mailbox the command takes from the caller's own waiting queue — the twin of
+        // clicking a letter on the public box's screen.
+        if (publicBoxInReach(player)) {
+            java.util.List<Mail.Letter> queue = Mail.queueOf(player.getUUID().toString());
+            if (queue.isEmpty()) {
+                player.sendSystemMessage(Component.literal("No mail is waiting for you.")
+                        .withStyle(ChatFormatting.GRAY));
+                return 0;
+            }
+            if (!QueueGui.take(player, queue.get(0))) {
+                return 0;
+            }
+            player.sendSystemMessage(Component.literal(String.format(Locale.ROOT,
+                            "Took a letter (%d still waiting).", queue.size()))
+                    .withStyle(ChatFormatting.GOLD));
+            return 1;
+        }
         Mail.Box box = ownBoxInReach(player, "You have no mailbox.");
         if (box == null) {
             return 0;
@@ -130,6 +176,15 @@ public final class PostboxCommands {
      * (the harness bot drives them), and without this rule anyone could send from, and empty, their
      * mailbox from anywhere in the world, skipping the trip the dialog and inbox GUI require.
      */
+    private static boolean publicBoxInReach(ServerPlayer player) {
+        for (Mail.Box b : Mail.store().boxes) {
+            if (b.pub && SendDialog.inReach(player, b)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static Mail.Box ownBoxInReach(ServerPlayer player, String noBoxMessage) {
         Mail.Box box = Mail.firstBoxOf(player.getUUID().toString());
         if (box == null) {

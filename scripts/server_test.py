@@ -296,6 +296,17 @@ def run_first_boot(s, results, workdir):
     ok, line = answer(s, "postbox take", r"Players only")
     check("commands: /postbox take answers", ok, line[-80:])
 
+    # Public mailbox raised from the console
+    ok, line = answer(s, "postbox raise 0 120 0 Bad\"Name", r"Name must be")
+    check("public box: a name with a quote is refused", ok, line[-80:])
+    ok, line = answer(s, "postbox raise 0 120 0 Town Hall", r"Public mailbox 'Town Hall' raised at 0 120 0")
+    check("public box: /postbox raise answers from the console", ok, line[-80:])
+    boxes = (read_json(os.path.join(cfg_dir, "postbox_mail.json")) or {}).get("boxes") or []
+    check("public box: the store holds it as public, owned by no player",
+          len(boxes) == 1 and boxes[0].get("pub") is True and boxes[0].get("ownerName") == "Town Hall", str(boxes)[:120])
+    ok, line = answer(s, "postbox raise 0 120 0 Again", r"A mailbox already stands there")
+    check("public box: the same spot is refused a second time", ok, line[-80:])
+
     # Outbox spool: one valid request, one with a malformed recipient UUID
     out = os.path.join(cfg_dir, "postbox_outbox")
     os.makedirs(out, exist_ok=True)

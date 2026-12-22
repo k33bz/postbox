@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+- **Public mailboxes.** `/postbox raise <x y z> <name>` (operators and the console) raises a mailbox that no player owns, labelled `<name>'s Mailbox`. It places the end rod itself. Anyone who clicks it sees their own waiting letters and takes them from there, so a player without a mailbox of their own can finally read mail: before this, letters for such a player sat in the queue with no way to collect them. Sneak-click still opens the send form. `/postbox take` works at a public box too and takes from your own waiting letters. Letters are shown straight from the queue and matched by identity when taken, so closing the screen or a queue that changed underneath it cannot lose or swap one.
+- A public box is not a person: it is left out of the recipient list, and nothing is delivered into it. Its owner id is a name-based UUID in its own namespace, so it cannot collide with a player's, online or offline. Names are 1 to 24 letters, digits, spaces, `_` or `-`.
+- A creative-mode operator removes one by breaking its end rod, as with any mailbox; no head drops, because none was spent raising it.
+- Unit tested (`PublicBoxesTest`); the server test raises one from the console and checks the store.
+
 ## 0.1.4
 
 - **Rainbow mail notice.** The login notice and the arrival actionbar now read `You've got mail` in bold rainbow colours (one colour per letter, red through violet) instead of gold `You have mail.`; the login notice keeps its count, `You've got mail (N)`. Unit tested (`NoticeTextTest`).

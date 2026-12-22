@@ -75,6 +75,37 @@ public final class Mailboxes {
         return box;
     }
 
+    /**
+     * Raise a PUBLIC mailbox with its end rod at {@code rod}: no player owns it, and anyone who
+     * clicks it collects their own waiting letters. Places the end rod if the spot is not one
+     * already. Returns null (and changes nothing) if a mailbox already stands there.
+     */
+    public static Mail.Box raisePublic(ServerLevel level, BlockPos rod, String name) {
+        String dim = level.dimension().identifier().toString();
+        if (Mail.boxAt(dim, rod.getX(), rod.getY(), rod.getZ()) != null) {
+            return null;
+        }
+        if (!level.getBlockState(rod).is(net.minecraft.world.level.block.Blocks.END_ROD)) {
+            level.setBlockAndUpdate(rod, net.minecraft.world.level.block.Blocks.END_ROD.defaultBlockState());
+        }
+        level.removeBlock(rod.above(), false);
+        Mail.Box box = new Mail.Box();
+        box.id = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        box.owner = PublicBoxes.ownerId(name);
+        box.ownerName = name;
+        box.pub = true;
+        box.dim = dim;
+        box.x = rod.getX();
+        box.y = rod.getY();
+        box.z = rod.getZ();
+        Mail.store().boxes.add(box);
+        Mail.save();
+        spawnDisplays(level, box);
+        Postbox.LOGGER.info("[postbox] public mailbox '{}' raised at {} {} {} ({})",
+                box.ownerName, box.x, box.y, box.z, box.id);
+        return box;
+    }
+
     /** Spawn (or respawn) the display cluster for a box. Idempotent: kills the old cluster. */
     public static void spawnDisplays(ServerLevel level, Mail.Box box) {
         killDisplays(level, box);
@@ -140,7 +171,9 @@ public final class Mailboxes {
         }
         Mail.store().boxes.remove(box);
         Mail.save();
-        Block.popResource(level, new BlockPos(box.x, box.y + 1, box.z), MailboxHead.create());
+        if (!box.pub) {
+            Block.popResource(level, new BlockPos(box.x, box.y + 1, box.z), MailboxHead.create());
+        }
         Postbox.LOGGER.info("[postbox] mailbox {} of {} dismantled", box.id, box.ownerName);
     }
 

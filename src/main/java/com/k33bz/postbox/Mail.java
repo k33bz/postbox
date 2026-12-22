@@ -65,6 +65,8 @@ public final class Mail {
         public String dim;
         public int x, y, z;       // the END ROD position (the head was consumed into displays)
         public List<Letter> inbox = new ArrayList<>();
+        /** A public (server-owned) box: anyone collects their own waiting letters here. */
+        public boolean pub;
     }
 
     public static final class Store {

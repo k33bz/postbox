@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * Outbox spool — lets OTHER server-side mods post mail without a compile-time dependency on postbox.
  * A sender drops one JSON request file per letter into {@code config/postbox_outbox/} (fields:
- * {@code toUuid, toName, from, body}); this ingest sweep turns each into a normal system letter (a
+ * {@code toUuid, toName, from, body}, plus optional {@code title} and {@code pages}); this ingest sweep turns each into a normal system letter (a
  * postcard placed into transit, delivered by the usual {@link Delivery} path with the courier scene),
  * then deletes the request file. One file per request means no shared-file write race with postbox's
  * own {@code postbox_mail.json} saves. Ingest runs on the same interval as the delivery sweep.
@@ -29,6 +29,8 @@ public final class Outbox {
         String toName;   // recipient display name (for the letter header / poste restante)
         String from;     // sender label shown on the letter (e.g. "The Gravekeeper")
         String body;     // the message text
+        String title;    // optional book title (default "Postcard")
+        List<String> pages; // optional ready-made pages; when present they are used instead of body
     }
 
     static Path dir() {
@@ -105,7 +107,12 @@ public final class Outbox {
         letter.express = false;
         Mail.Box toBox = Mail.firstBoxOf(r.toUuid);
         letter.boxId = toBox == null ? null : toBox.id;
-        letter.stack = Mail.encodeStack(level, Letters.postcard(from, body));
+        // A sender that knows its page breaks supplies them: body is folded every 640 characters,
+        // which is more than a book page shows.
+        List<String> pages = NoticeText.pages(r.pages);
+        letter.stack = Mail.encodeStack(level, pages.isEmpty()
+                ? Letters.postcard(from, body)
+                : Letters.writtenBook(NoticeText.title(r.title), from, pages));
         letter.arriveAtMs = letter.sentAtMs + Math.max(0L, cfg.systemMailDelayMs);
 
         Mail.store().inTransit.add(letter);

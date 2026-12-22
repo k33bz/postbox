@@ -5,14 +5,27 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ItemLore;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Outbox spool — lets OTHER server-side mods post mail without a compile-time dependency on postbox.
  * A sender drops one JSON request file per letter into {@code config/postbox_outbox/} (fields:
- * {@code toUuid, toName, from, body}, plus optional {@code title} and {@code pages}); this ingest sweep turns each into a normal system letter (a
+ * {@code toUuid, toName, from, body}, plus optional {@code title}, {@code pages} and {@code items}); this ingest sweep turns each into a normal system letter (a
  * postcard placed into transit, delivered by the usual {@link Delivery} path with the courier scene),
  * then deletes the request file. One file per request means no shared-file write race with postbox's
  * own {@code postbox_mail.json} saves. Ingest runs on the same interval as the delivery sweep.
@@ -31,6 +44,13 @@ public final class Outbox {
         String body;     // the message text
         String title;    // optional book title (default "Postcard")
         List<String> pages; // optional ready-made pages; when present they are used instead of body
+        List<Gift> items;   // optional gifts; with any valid one the letter arrives as a parcel
+    }
+
+    /** One gift line of a request: an item id and how many. */
+    static final class Gift {
+        String id;
+        int count;
     }
 
     static Path dir() {
@@ -110,12 +130,49 @@ public final class Outbox {
         // A sender that knows its page breaks supplies them: body is folded every 640 characters,
         // which is more than a book page shows.
         List<String> pages = NoticeText.pages(r.pages);
-        letter.stack = Mail.encodeStack(level, pages.isEmpty()
+        ItemStack book = pages.isEmpty()
                 ? Letters.postcard(from, body)
-                : Letters.writtenBook(NoticeText.title(r.title), from, pages));
+                : Letters.writtenBook(NoticeText.title(r.title), from, pages);
+        letter.stack = Mail.encodeStack(level, parcel(from, book, r.items));
         letter.arriveAtMs = letter.sentAtMs + Math.max(0L, cfg.systemMailDelayMs);
 
         Mail.store().inTransit.add(letter);
         Mail.save();
+    }
+
+    /** The letter alone, or, when the request brings valid gifts, a bundle holding the letter and
+     *  the gifts. Unknown item ids are skipped with a warning; the letter is always kept. */
+    private static ItemStack parcel(String from, ItemStack book, List<Gift> gifts) {
+        if (gifts == null || gifts.isEmpty()) {
+            return book;
+        }
+        List<ItemStackTemplate> contents = new ArrayList<>();
+        contents.add(new ItemStackTemplate(book.getItem(), book.getComponentsPatch()));
+        for (Gift g : gifts) {
+            if (g == null || g.id == null) {
+                continue;
+            }
+            Identifier id = Identifier.tryParse(g.id.trim());
+            Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+            if (item == null || item == Items.AIR) {
+                Postbox.LOGGER.warn("[postbox] outbox gift '{}' is not an item; left out", g.id);
+                continue;
+            }
+            int max = new ItemStack(item).getMaxStackSize();
+            for (int n : Parcels.split(g.count, max, Parcels.MAX_STACKS - (contents.size() - 1))) {
+                contents.add(new ItemStackTemplate(item, n));
+            }
+        }
+        if (contents.size() == 1) {
+            return book;
+        }
+        ItemStack bundle = new ItemStack(Items.BUNDLE);
+        bundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(contents));
+        bundle.set(DataComponents.CUSTOM_NAME, Component.literal("Parcel from " + from)
+                .withStyle(s -> s.withColor(ChatFormatting.GOLD).withItalic(false)));
+        bundle.set(DataComponents.LORE, new ItemLore(List.of(
+                Component.literal("A letter and a gift. Right-click to unpack.")
+                        .withStyle(ChatFormatting.GRAY))));
+        return bundle;
     }
 }

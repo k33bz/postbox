@@ -43,6 +43,14 @@ clicks it sees their **own** waiting letters and takes them there, which is how 
 mailbox of their own reads mail. Sneak-click opens the send form as usual. A creative-mode
 operator removes it by breaking the end rod.
 
+### Mail from other mods, and parcels
+
+Another server-side mod posts mail by dropping a JSON file into `config/postbox_outbox/`:
+`toUuid`, `toName`, `from`, `body`, and optionally `title`, `pages` and `items`. With `items`
+(a list of `{"id": "minecraft:emerald", "count": 16}`) the letter arrives as a **parcel**: a bundle
+named `Parcel from <sender>` holding the book and the items, taken from the mailbox like any
+letter. Player-to-player mail carries books only.
+
 ## Using a mailbox
 
 - **Right-click** (owner only): opens the 3×3 **inbox**. Up to 9 letters; taking one

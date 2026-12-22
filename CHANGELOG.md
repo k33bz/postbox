@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- **Parcels: outbox requests can carry items.** A drop-file in `config/postbox_outbox/` may now have `items`, a list of `{"id": "minecraft:emerald", "count": 16}` lines. With at least one valid line the letter arrives as a bundle named `Parcel from <sender>` holding the book and the items; the recipient takes it from the mailbox like any letter and unpacks it by right-clicking. Counts above a stack are cut into stacks (at most 26 gift stacks per parcel). An unknown item id is left out and logged, and the letter still goes. Requests without `items` behave exactly as before. Player-to-player mail is unchanged: only books.
+- Unit tested (`ParcelsTest`); the server test spools a parcel and checks the bundle's contents.
+
 ## 0.1.5
 
 - **Public mailboxes.** `/postbox raise <x y z> <name>` (operators and the console) raises a mailbox that no player owns, labelled `<name>'s Mailbox`. It places the end rod itself. Anyone who clicks it sees their own waiting letters and takes them from there, so a player without a mailbox of their own can finally read mail: before this, letters for such a player sat in the queue with no way to collect them. Sneak-click still opens the send form. `/postbox take` works at a public box too and takes from your own waiting letters. Letters are shown straight from the queue and matched by identity when taken, so closing the screen or a queue that changed underneath it cannot lose or swap one.

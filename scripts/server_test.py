@@ -13,7 +13,8 @@ Boot 1, fresh world, with a config/postbox.json written beforehand:
   commands  /mail and /postbox answer (players only, from the console)
   outbox    a spool request with a valid UUID is ingested and lands in the recipient's queue as a
             written book carrying the text (ItemStack codec + book components on this version);
-            one with a malformed UUID is dropped without crashing the tick
+            one with a malformed UUID is dropped without crashing the tick; one carrying
+            title + pages becomes a book with exactly those pages
   lost mail a slain wandering trader drops the Lost Mail bundle (traderMailChance 1.0 here)
   couriers  a leftover express courier (no scene running) is removed when it loads
 Boot 2, same world, after garbage was written over config/postbox_mail.json:
@@ -320,6 +321,22 @@ def run_first_boot(s, results, workdir):
     dropped = any("malformed toUuid" in l for l in s.log)
     check("outbox: a malformed UUID is dropped, not crashed on", gone and dropped and s.alive(),
           f"spool empty: {gone}, logged: {dropped}")
+
+    # Outbox request that brings its own title and pages (guide letters from another mod)
+    to2 = str(uuid.uuid4())
+    with open(os.path.join(out, "003-pages.json"), "w") as f:
+        json.dump({"toUuid": to2, "toName": "CiPaged", "from": "Admin", "title": "Welcome Letter",
+                   "body": "fallback body", "pages": ["page one text", "page two text"]}, f)
+
+    def queued2():
+        st = read_json(os.path.join(cfg_dir, "postbox_mail.json")) or {}
+        letters = (st.get("queues") or {}).get(to2) or []
+        return letters[0] if letters else None
+
+    paged = json.dumps((wait_until(queued2, 30) or {}).get("stack"))
+    check("outbox: a request with pages becomes a titled book with those pages",
+          "Welcome Letter" in paged and "page one text" in paged and "page two text" in paged
+          and "fallback body" not in paged, paged[:200])
 
     # Lost Mail: a slain wandering trader drops the bundle (chance 1.0 in this config)
     s.send("forceload add 0 0")

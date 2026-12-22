@@ -349,6 +349,32 @@ def run_first_boot(s, results, workdir):
           "Welcome Letter" in paged and "page one text" in paged and "page two text" in paged
           and "fallback body" not in paged, paged[:200])
 
+    # Outbox request with gifts: the letter arrives as a parcel (a bundle) holding book and items
+    to3 = str(uuid.uuid4())
+    with open(os.path.join(out, "004-parcel.json"), "w") as f:
+        json.dump({"toUuid": to3, "toName": "CiParcel", "from": "Admin", "title": "A Reward",
+                   "pages": ["well done"], "items": [{"id": "minecraft:emerald", "count": 70},
+                                                     {"id": "minecraft:no_such_item", "count": 3},
+                                                     {"id": "minecraft:diamond_pickaxe", "count": 1}]}, f)
+
+    def queued3():
+        st = read_json(os.path.join(cfg_dir, "postbox_mail.json")) or {}
+        letters = (st.get("queues") or {}).get(to3) or []
+        return letters[0] if letters else None
+
+    pstack = (wait_until(queued3, 30) or {}).get("stack") or {}
+    ptext = json.dumps(pstack)
+    contents = ((pstack.get("components") or {}).get("minecraft:bundle_contents")) or []
+    emeralds = sum(int(c.get("count", 1)) for c in contents if c.get("id") == "minecraft:emerald")
+    check("parcel: a request with items arrives as a bundle named for the sender",
+          pstack.get("id") == "minecraft:bundle" and "Parcel from Admin" in ptext, ptext[:200])
+    check("parcel: the bundle holds the letter, all 70 emeralds and the pickaxe",
+          "well done" in ptext and emeralds == 70
+          and any(c.get("id") == "minecraft:diamond_pickaxe" for c in contents), ptext[:300])
+    check("parcel: an unknown item id is left out and logged, not crashed on",
+          "no_such_item" not in ptext and any("is not an item" in l for l in s.log) and s.alive(),
+          ptext[:120])
+
     # Lost Mail: a slain wandering trader drops the bundle (chance 1.0 in this config)
     s.send("forceload add 0 0")
     time.sleep(2)

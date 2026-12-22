@@ -72,16 +72,16 @@ public final class PostboxCommands {
                     // Operators and the console: raise a PUBLIC mailbox that no player owns.
                     // Anyone who clicks it collects their own waiting letters.
                     .then(Commands.literal("raise")
-                            .requires(Commands.<CommandSourceStack>hasPermission(Commands.LEVEL_GAMEMASTERS))
+                            .requires(Commands.<CommandSourceStack>hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
                             .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
-                                    .then(Commands.argument("name", StringArgumentType.greedyString())
+                                    .then(Commands.argument("name", StringArgument.greedyString())
                                             .executes(PostboxCommands::raise)))));
         });
     }
 
     private static int raise(CommandContext<CommandSourceStack> ctx)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        String name = StringArgumentType.getString(ctx, "name");
+        String name = StringArgument.getString(ctx, "name");
         if (!PublicBoxes.validName(name)) {
             ctx.getSource().sendFailure(Component.literal(
                     "Name must be 1-" + PublicBoxes.MAX_NAME + " letters, digits, spaces, _ or -."));

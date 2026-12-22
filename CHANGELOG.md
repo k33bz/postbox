@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- **Rainbow mail notice.** The login notice and the arrival actionbar now read `You've got mail` in bold rainbow colours (one colour per letter, red through violet) instead of gold `You have mail.`; the login notice keeps its count, `You've got mail (N)`. Unit tested (`NoticeTextTest`).
+- **Outbox requests can bring their own book.** A drop-file in `config/postbox_outbox/` may now carry `title` and `pages` (a list of strings). When `pages` is present the letter is a book with exactly those pages and that title; otherwise `body` is folded as before. `body` is folded every 640 characters, which is more than a book page displays, so a mod sending a long letter should send `pages`. Titles are capped at 32 characters, pages at 50 of 1024 characters each.
+
 ## Unreleased
 
 - **Minecraft 26.4.1.** `main` now targets 26.4.1 (loader 0.20.1, fabric-api 0.170.0+26.4.1, Loom 1.20, Gradle 9.9.4); 26.3 moved to its own `26.3` branch. 26.4 replaced the command API: a raw Brigadier argument type now fails when the command tree is built ("Invalid argument type"), so on this line the commands use Minecraft's wrappers (`StringArgument` and `IntegerArgument`; sgui 2.3.0+26.4). No behaviour change. Server test: 18/18 on 26.4.1.

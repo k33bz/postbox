@@ -64,8 +64,8 @@ Letters are `written_book` / `writable_book` items only.
   time. A block split that overpays counts as express, and the *extra postage* slider is
   deliberate express.
 - Delivery time: distance × 1 s per 100 blocks (min 10 s). Mail actually travels — the
-  chime, flag, and actionbar `You have mail.` land when it arrives, and a login notice
-  `You have mail (N).` greets returning players.
+  chime, flag, and actionbar `You've got mail` (in rainbow colours) land when it arrives, and a login notice
+  `You've got mail (N)` greets returning players.
 - Queues are per-player FIFO, capped (`maxQueued`, default 100). A send past the cap is
   **rejected up front** — mail is never silently dropped.
 

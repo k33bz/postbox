@@ -1,6 +1,5 @@
 package com.k33bz.postbox;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -80,18 +79,27 @@ public final class Delivery {
                     letter.toUuid);
         }
         if (online != null) {
-            online.sendOverlayMessage(Component.literal("You have mail.")
-                    .withStyle(ChatFormatting.GOLD));
+            online.sendOverlayMessage(rainbow(NoticeText.notice(1)));
         }
     }
 
-    /** Login notice: "You have mail (N)." when the inbox and/or queue holds anything. */
+    /** Login notice: a rainbow "You've got mail (N)" when the inbox and/or queue holds anything. */
     public static void notifyOnJoin(ServerPlayer player) {
         String uuid = player.getUUID().toString();
         int n = Mail.inboxCountFor(uuid) + Mail.queueOf(uuid).size();
         if (n > 0) {
-            player.sendSystemMessage(Component.literal("You have mail (" + n + ").")
-                    .withStyle(ChatFormatting.GOLD));
+            player.sendSystemMessage(rainbow(NoticeText.notice(n)));
         }
+    }
+
+    /** Bold text with one colour per character, red through violet. */
+    static Component rainbow(String text) {
+        int[] colors = NoticeText.rainbow(text);
+        var out = Component.empty();
+        for (int i = 0; i < text.length(); i++) {
+            out.append(Component.literal(String.valueOf(text.charAt(i)))
+                    .withStyle(net.minecraft.network.chat.Style.EMPTY.withColor(colors[i]).withBold(true)));
+        }
+        return out;
     }
 }

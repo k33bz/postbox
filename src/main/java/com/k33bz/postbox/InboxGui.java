@@ -32,7 +32,7 @@ public class InboxGui extends SimpleGui {
     private InboxGui(ServerPlayer player, Mail.Box box) {
         super(MenuType.GENERIC_3x3, player, false);
         this.box = box;
-        this.setTitle(Component.literal(box.ownerName + "'s Mailbox"));
+        this.setTitle(Component.literal(PublicBoxes.label(box.ownerName, box.pub)));
         refresh();
     }
 

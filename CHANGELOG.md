@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7
+
+- **A public mailbox is no longer labelled as somebody's.** A box raised with `/postbox raise <x y z> Public` reads `Public Mailbox`, not `Public's Mailbox`, on its floating label and in the send form. Players' own boxes are unchanged. A public box raised before this keeps its old label until it is broken and raised again.
+
 ## 0.1.6
 
 - **Parcels: outbox requests can carry items.** A drop-file in `config/postbox_outbox/` may now have `items`, a list of `{"id": "minecraft:emerald", "count": 16}` lines. With at least one valid line the letter arrives as a bundle named `Parcel from <sender>` holding the book and the items; the recipient takes it from the mailbox like any letter and unpacks it by right-clicking. Counts above a stack are cut into stacks (at most 26 gift stacks per parcel). An unknown item id is left out and logged, and the letter still goes. Requests without `items` behave exactly as before. Player-to-player mail is unchanged: only books.

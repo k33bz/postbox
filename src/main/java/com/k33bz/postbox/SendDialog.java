@@ -99,7 +99,8 @@ public final class SendDialog {
                         new NumberRangeInput.RangeInfo(0.0f, 16.0f, Optional.of(0.0f), Optional.of(1.0f)))));
 
         boolean own = usingBox.owner.equals(player.getUUID().toString());
-        var info = Component.literal("Sending from " + usingBox.ownerName + "'s mailbox.")
+        var info = Component.literal("Sending from "
+                        + (usingBox.pub ? "the " : "") + PublicBoxes.label(usingBox.ownerName, usingBox.pub) + ".")
                 .withStyle(ChatFormatting.GRAY);
         info.append(Component.literal(String.format(Locale.ROOT,
                         "\nPostage: %d + 1 per %d chars + 1 per %d blocks (emeralds; blocks = 9).",

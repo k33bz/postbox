@@ -126,8 +126,8 @@ public final class Mailboxes {
         // Label
         Mail.run(level, String.format(Locale.ROOT,
                 "summon minecraft:text_display %.2f %.2f %.2f {Tags:[\"%s\",\"%s\"],billboard:\"center\","
-                        + "see_through:1b,text:{text:\"%s's Mailbox\",color:\"gold\"}}",
-                cx, top + 0.95, cz, Mail.BOX_TAG, tag, escapeSnbtString(box.ownerName)));
+                        + "see_through:1b,text:{text:\"%s\",color:\"gold\"}}",
+                cx, top + 0.95, cz, Mail.BOX_TAG, tag, escapeSnbtString(PublicBoxes.label(box.ownerName, box.pub))));
         // Interaction hitbox around the body
         Mail.run(level, String.format(Locale.ROOT,
                 "summon minecraft:interaction %.2f %.2f %.2f {Tags:[\"%s\",\"%s\"],width:1.2f,height:0.8f}",

@@ -38,7 +38,7 @@ An operator (or the console) can raise a mailbox that belongs to nobody:
 /postbox raise <x> <y> <z> <name>
 ```
 
-It places an end rod at that spot and a mailbox labelled `<name>'s Mailbox` on it. Anyone who
+It places an end rod at that spot and a mailbox labelled `<name> Mailbox` on it (`/postbox raise ... Public` gives `Public Mailbox`). Anyone who
 clicks it sees their **own** waiting letters and takes them there, which is how a player with no
 mailbox of their own reads mail. Sneak-click opens the send form as usual. A creative-mode
 operator removes it by breaking the end rod.

@@ -37,4 +37,11 @@ class PublicBoxesTest {
         assertFalse(PublicBoxes.validName("Ad\\min"));
         assertFalse(PublicBoxes.validName("A\u00a7cB"));
     }
+
+    @Test
+    void aPublicBoxIsNotSomebodys() {
+        assertEquals("Public Mailbox", PublicBoxes.label("Public", true));
+        assertEquals("Town Hall Mailbox", PublicBoxes.label("Town Hall", true));
+        assertEquals("Steve's Mailbox", PublicBoxes.label("Steve", false));
+    }
 }

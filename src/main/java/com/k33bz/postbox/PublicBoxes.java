@@ -12,8 +12,17 @@ public final class PublicBoxes {
     private PublicBoxes() {
     }
 
-    /** Longest label a public box may carry (the label reads {@code <name>'s Mailbox}). */
+    /** Longest name a public box may carry (the label reads {@code <name> Mailbox}). */
     public static final int MAX_NAME = 24;
+
+    /**
+     * What a mailbox is called on its floating label and in its screens. A player's box is
+     * {@code <owner>'s Mailbox}; a public box belongs to nobody, so it is {@code <name> Mailbox}
+     * ("Public Mailbox", "Town Hall Mailbox").
+     */
+    public static String label(String name, boolean pub) {
+        return pub ? name + " Mailbox" : name + "'s Mailbox";
+    }
 
     /**
      * The owner id of the public box called {@code name}: a name-based UUID in its own namespace,

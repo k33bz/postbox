@@ -6,7 +6,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
-import java.util.Iterator;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -26,27 +27,42 @@ public final class Delivery {
             return;
         }
         long now = System.currentTimeMillis();
-        boolean dirty = false;
-        Iterator<Mail.Letter> it = inTransit.iterator();
-        while (it.hasNext()) {
-            Mail.Letter letter = it.next();
-            if (letter.arriveAtMs > now) {
-                continue;
+        // Collected first: a letter to a pen pal puts its answer into the same list
+        List<Mail.Letter> due = new ArrayList<>();
+        for (Mail.Letter letter : inTransit) {
+            if (letter.arriveAtMs <= now) {
+                due.add(letter);
             }
-            it.remove();
-            deliver(server, letter, cfg);
-            dirty = true;
         }
-        if (dirty) {
-            Mail.save();
+        if (due.isEmpty()) {
+            return;
         }
+        for (Mail.Letter letter : due) {
+            // One at a time: the store may be saved in between, and must hold the ones still to come
+            inTransit.remove(letter);
+            try {
+                deliver(server, letter, cfg);
+            } catch (RuntimeException e) {
+                // Not in any mailbox or queue: keep it, and try again in a minute
+                Postbox.LOGGER.error("[postbox] a letter to {} could not be delivered; it stays in transit",
+                        letter.toName, e);
+                letter.arriveAtMs = now + 60_000L;
+                inTransit.add(letter);
+            }
+        }
+        Mail.save();
     }
 
     /**
      * Land one letter: inbox if the recipient's box exists and has room, else the FIFO queue.
-     * Visuals (flag, chime, courier) only when the box's chunk is loaded. Callers save.
+     * Visuals (flag, chime, courier) only when the box's chunk is loaded. Callers save. Throws only
+     * while the letter is not in the store yet. A letter to a pen pal ends at the pen pal.
      */
     public static void deliver(MinecraftServer server, Mail.Letter letter, PostboxConfig cfg) {
+        if (PenPals.isPenPal(letter.toUuid, letter.toName, cfg)) {
+            PenPals.receive(server.registryAccess(), letter, cfg);
+            return;
+        }
         Mail.Box box = letter.boxId == null ? null : Mail.boxById(letter.boxId);
         if (box == null || !box.owner.equals(letter.toUuid)) {
             box = Mail.firstBoxOf(letter.toUuid); // original box dismantled; any current one
@@ -58,8 +74,17 @@ public final class Delivery {
         } else {
             Mail.queueOf(letter.toUuid).add(letter);
         }
+        try {
+            Achievements.note(letter);
+            announce(server, letter, boxed ? box : null, cfg);
+        } catch (RuntimeException e) {
+            Postbox.LOGGER.warn("[postbox] a letter to {} arrived without its notice", letter.toName, e);
+        }
+    }
 
-        if (boxed) {
+    /** Everything around an arrival that is only for show. {@code box} is null for a queued letter. */
+    private static void announce(MinecraftServer server, Mail.Letter letter, Mail.Box box, PostboxConfig cfg) {
+        if (box != null) {
             ServerLevel level = Mail.levelOf(server, box.dim);
             if (level != null && level.isLoaded(new BlockPos(box.x, box.y, box.z))) {
                 Mailboxes.updateFlag(level, box);

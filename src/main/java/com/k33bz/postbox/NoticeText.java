@@ -59,7 +59,7 @@ public final class NoticeText {
         if (t.isEmpty()) {
             return "Postcard";
         }
-        return t.length() > MAX_TITLE ? t.substring(0, MAX_TITLE) : t;
+        return LetterText.cut(t, MAX_TITLE);
     }
 
     /** Sender-supplied pages, cleaned: blanks dropped, count and length capped. Empty when none usable. */
@@ -72,7 +72,7 @@ public final class NoticeText {
             if (p == null || p.isBlank()) {
                 continue;
             }
-            out.add(p.length() > MAX_PAGE_CHARS ? p.substring(0, MAX_PAGE_CHARS) : p);
+            out.add(LetterText.cut(p, MAX_PAGE_CHARS));
             if (out.size() >= MAX_PAGES) {
                 break;
             }

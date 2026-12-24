@@ -17,7 +17,6 @@ import net.minecraft.server.dialog.action.CommandTemplate;
 import net.minecraft.server.dialog.action.ParsedTemplate;
 import net.minecraft.server.dialog.body.DialogBody;
 import net.minecraft.server.dialog.body.PlainMessage;
-import net.minecraft.server.dialog.input.BooleanInput;
 import net.minecraft.server.dialog.input.NumberRangeInput;
 import net.minecraft.server.dialog.input.SingleOptionInput;
 import net.minecraft.server.dialog.input.TextInput;
@@ -35,8 +34,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * The sender form — a native 26.x server dialog with INPUT controls (crouch + right-click any
  * mailbox): a recipient dropdown (online players first, then offline known players), a search
  * field (dialogs are static forms, so the Filter button re-opens the form narrowed to matches),
- * a multiline postcard message OR a "send held book" toggle, and an extra-postage slider for
- * intentional express. Send fires a permission-0 backend command with $(key) substitution.
+ * a multiline postcard message, a choice of what to send ({@link SendKind}), and an extra-postage
+ * slider for intentional express. Send fires a permission-0 backend command with $(key) substitution.
  */
 public final class SendDialog {
     private SendDialog() {
@@ -77,7 +76,8 @@ public final class SendDialog {
         for (int i = 0; i < shown.size(); i++) {
             Sender.Recipient r = shown.get(i);
             entries.add(new SingleOptionInput.Entry(r.name(),
-                    Optional.of(Component.literal(r.name() + (r.online() ? " (online)" : " (offline)"))),
+                    Optional.of(Component.literal(r.name() + (r.penPal() ? " (writes back)"
+                            : r.online() ? " (online)" : " (offline)"))),
                     i == 0));
         }
 
@@ -88,11 +88,16 @@ public final class SendDialog {
                 new TextInput(210, Component.literal("Search (then press Filter)"), true,
                         needle, 32, Optional.empty())));
         inputs.add(new Input("message",
-                new TextInput(250, Component.literal("Message"), true, "", 1200,
+                new TextInput(250, Component.literal("Message"), true, "", Sender.MAX_MESSAGE,
                         Optional.of(new TextInput.MultilineOptions(Optional.of(8), Optional.of(70))))));
+        List<SingleOptionInput.Entry> kinds = new ArrayList<>();
+        kinds.add(kind(SendKind.MESSAGE, "My message"));
+        if (cfg.itemMailEnabled) {
+            kinds.add(kind(SendKind.ITEM, "My message and the item in my main hand"));
+        }
+        kinds.add(kind(SendKind.BOOK, "The book in my main hand"));
         inputs.add(new Input("book",
-                new BooleanInput(Component.literal("Send the book in my main hand instead"),
-                        false, "true", "false")));
+                new SingleOptionInput(250, kinds, Component.literal("Send"), true)));
         inputs.add(new Input("extra",
                 new NumberRangeInput(210, Component.literal("Extra postage (express)"),
                         "options.generic_value",
@@ -103,8 +108,10 @@ public final class SendDialog {
                         + (usingBox.pub ? "the " : "") + PublicBoxes.label(usingBox.ownerName, usingBox.pub) + ".")
                 .withStyle(ChatFormatting.GRAY);
         info.append(Component.literal(String.format(Locale.ROOT,
-                        "\nPostage: %d + 1 per %d chars + 1 per %d blocks (emeralds; blocks = 9).",
-                        cfg.postageBase, cfg.postageCharsPerEmerald, cfg.postageBlocksPerEmerald))
+                        "\nPostage: %d + 1 per %d chars + 1 per %d blocks%s (emeralds; blocks = 9).",
+                        cfg.postageBase, cfg.postageCharsPerEmerald, cfg.postageBlocksPerEmerald,
+                        cfg.itemMailEnabled && cfg.itemMailSurcharge > 0
+                                ? " + " + cfg.itemMailSurcharge + " with an item" : ""))
                 .withStyle(ChatFormatting.DARK_GRAY));
         info.append(Component.literal(
                         "\nDropping mail into the recipient's own box is free and instant."
@@ -117,10 +124,12 @@ public final class SendDialog {
         List<DialogBody> body = List.of(new PlainMessage(info, 250));
 
         List<ActionButton> buttons = new ArrayList<>();
+        // Two spaces before the free text: with an empty field the command would otherwise end in one
+        // space, which Brigadier refuses ("Incorrect argument"). See LetterText.typed.
         buttons.add(new ActionButton(new CommonButtonData(Component.literal("Send"), 140),
-                Optional.of(template("postbox send $(recipient) $(extra) $(book) $(message)"))));
+                Optional.of(template("postbox send $(recipient) $(extra) $(book)  $(message)"))));
         buttons.add(new ActionButton(new CommonButtonData(Component.literal("Filter"), 140),
-                Optional.of(template("postbox filter $(search)"))));
+                Optional.of(template("postbox filter  $(search)"))));
 
         CommonDialogData common = new CommonDialogData(
                 Component.literal("Send Mail"),
@@ -135,6 +144,11 @@ public final class SendDialog {
                         Optional.empty())),
                 2);
         player.openDialog(Holder.direct(dialog));
+    }
+
+    private static SingleOptionInput.Entry kind(SendKind kind, String label) {
+        return new SingleOptionInput.Entry(kind.word(), Optional.of(Component.literal(label)),
+                kind == SendKind.MESSAGE);
     }
 
     /** Build a run_command template action with $(key) input substitution. */

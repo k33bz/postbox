@@ -56,4 +56,12 @@ class MailFilesTest {
         assertTrue(Files.exists(store));
         assertEquals("{}", Files.readString(store));
     }
+
+    @Test
+    void halfAnEmojiDoesNotStopTheSave(@TempDir Path dir) throws IOException {
+        // Files.writeString throws on it: one such letter kept every later change from being saved
+        Path store = dir.resolve("postbox_mail.json");
+        MailFiles.writeAtomically(store, "{\"a\":\"x\uD83D\",\"b\":\"kept\"}");
+        assertEquals("{\"a\":\"x?\",\"b\":\"kept\"}", Files.readString(store));
+    }
 }

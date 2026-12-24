@@ -1,34 +1,25 @@
 package com.k33bz.postbox;
 
 import com.google.gson.Gson;
-import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
-
-import net.minecraft.ChatFormatting;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
-import net.minecraft.world.item.Item;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.BundleContents;
-import net.minecraft.world.item.component.ItemLore;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Outbox spool — lets OTHER server-side mods post mail without a compile-time dependency on postbox.
  * A sender drops one JSON request file per letter into {@code config/postbox_outbox/} (fields:
- * {@code toUuid, toName, from, body}, plus optional {@code title}, {@code pages} and {@code items}); this ingest sweep turns each into a normal system letter (a
- * postcard placed into transit, delivered by the usual {@link Delivery} path with the courier scene),
- * then deletes the request file. One file per request means no shared-file write race with postbox's
- * own {@code postbox_mail.json} saves. Ingest runs on the same interval as the delivery sweep.
+ * {@code toUuid, toName, from, body}, plus optional {@code title}, {@code pages} and {@code items});
+ * this ingest sweep turns each into a normal system letter (a postcard placed into transit, delivered
+ * by the usual {@link Delivery} path with the courier scene), then deletes the request file. One file
+ * per request means no shared-file write race with postbox's own {@code postbox_mail.json} saves.
+ * Ingest runs on the same interval as the delivery sweep.
+ *
+ * <p>A request with {@code replyTo} is something else: an outside program's answer to a letter a
+ * player wrote to a pen pal. Only its text is used, see {@link PenPals#externalAnswer}.</p>
  */
 public final class Outbox {
     private Outbox() {
@@ -45,20 +36,15 @@ public final class Outbox {
         String title;    // optional book title (default "Postcard")
         List<String> pages; // optional ready-made pages; when present they are used instead of body
         List<Gift> items;   // optional gifts; with any valid one the letter arrives as a parcel
-    }
-
-    /** One gift line of a request: an item id and how many. */
-    static final class Gift {
-        String id;
-        int count;
+        String replyTo;  // id of a letter to a pen pal; then only pages/body are read
     }
 
     static Path dir() {
-        return FabricLoader.getInstance().getConfigDir().resolve("postbox_outbox");
+        return Mail.folder().resolve("postbox_outbox");
     }
 
     /** Ingest every pending request file into transit, then delete it. Best-effort per file. */
-    public static void ingest(MinecraftServer server, PostboxConfig cfg) {
+    public static void ingest(HolderLookup.Provider registries, PostboxConfig cfg) {
         Path dir = dir();
         if (!Files.isDirectory(dir)) {
             return;
@@ -72,7 +58,6 @@ public final class Outbox {
         if (files.isEmpty()) {
             return;
         }
-        ServerLevel level = server.overworld();
         for (Path f : files) {
             String content;
             try {
@@ -91,6 +76,10 @@ public final class Outbox {
             }
             try {
                 Request r = GSON.fromJson(content, Request.class);
+                if (r != null && r.replyTo != null && !r.replyTo.isBlank()) {
+                    PenPals.externalAnswer(registries, r.replyTo.trim(), r.pages, r.body, cfg);
+                    continue;
+                }
                 if (r != null && r.toUuid != null && !r.toUuid.isBlank()) {
                     try {
                         r.toUuid = java.util.UUID.fromString(r.toUuid.trim()).toString();
@@ -101,7 +90,7 @@ public final class Outbox {
                                 f.getFileName(), r.toUuid);
                         continue;
                     }
-                    enqueue(level, r, cfg);
+                    enqueue(registries, r, cfg);
                 }
             } catch (Exception e) {
                 Postbox.LOGGER.warn("[postbox] bad outbox request {}", f, e);
@@ -109,70 +98,31 @@ public final class Outbox {
         }
     }
 
-    private static void enqueue(ServerLevel level, Request r, PostboxConfig cfg) {
-        // Respect the recipient's queue cap; system mail is dropped silently rather than piling up.
-        if (Mail.pendingCountFor(r.toUuid) >= cfg.maxQueued) {
+    private static void enqueue(HolderLookup.Provider registries, Request r, PostboxConfig cfg) {
+        String from = (r.from == null || r.from.isBlank()) ? "Postmaster" : r.from;
+        if (PenPals.isPenPal(r.toUuid, r.toName, cfg)) {
+            Postbox.LOGGER.warn("[postbox] outbox request from {} is addressed to a pen pal, who only answers "
+                    + "players; dropped", from);
             return;
         }
-        String from = (r.from == null || r.from.isBlank()) ? "Postmaster" : r.from;
-        String body = r.body == null ? "" : r.body;
-
-        Mail.Letter letter = new Mail.Letter();
-        letter.from = from;
-        letter.fromUuid = "";                 // system sender, no player uuid
-        letter.toUuid = r.toUuid;
-        letter.toName = r.toName;
-        letter.sentAtMs = System.currentTimeMillis();
-        letter.postagePaid = 0;
-        letter.express = false;
-        Mail.Box toBox = Mail.firstBoxOf(r.toUuid);
-        letter.boxId = toBox == null ? null : toBox.id;
-        // A sender that knows its page breaks supplies them: body is folded every 640 characters,
-        // which is more than a book page shows.
+        List<ItemStackTemplate> items = SystemMail.stacks(r.items);
+        // Respect the recipient's queue cap: text-only system mail is dropped rather than piling up.
+        // A request with items is never dropped, because the mod that sent it has already recorded
+        // the reward as paid.
+        if (items.isEmpty() && Mail.pendingCountFor(r.toUuid) >= cfg.maxQueued) {
+            Postbox.LOGGER.info("[postbox] a letter from {} to {} was dropped: their mail queue is full ({})",
+                    from, r.toName, cfg.maxQueued);
+            return;
+        }
+        // A sender that knows its page breaks supplies them; body is folded into pages that fit.
         List<String> pages = NoticeText.pages(r.pages);
         ItemStack book = pages.isEmpty()
-                ? Letters.postcard(from, body)
+                ? Letters.postcard(from, r.body == null ? "" : r.body)
                 : Letters.writtenBook(NoticeText.title(r.title), from, pages);
-        letter.stack = Mail.encodeStack(level, parcel(from, book, r.items));
-        letter.arriveAtMs = letter.sentAtMs + Math.max(0L, cfg.systemMailDelayMs);
-
-        Mail.store().inTransit.add(letter);
-        Mail.save();
-    }
-
-    /** The letter alone, or, when the request brings valid gifts, a bundle holding the letter and
-     *  the gifts. Unknown item ids are skipped with a warning; the letter is always kept. */
-    private static ItemStack parcel(String from, ItemStack book, List<Gift> gifts) {
-        if (gifts == null || gifts.isEmpty()) {
-            return book;
+        Mail.Letter letter = SystemMail.letter(registries, r.toUuid, r.toName, from,
+                SystemMail.parcel(from, book, items), cfg);
+        if (letter != null) {
+            SystemMail.post(letter);
         }
-        List<ItemStackTemplate> contents = new ArrayList<>();
-        contents.add(new ItemStackTemplate(book.getItem(), book.getComponentsPatch()));
-        for (Gift g : gifts) {
-            if (g == null || g.id == null) {
-                continue;
-            }
-            Identifier id = Identifier.tryParse(g.id.trim());
-            Item item = id == null ? null : BuiltInRegistries.ITEM.getOptional(id).orElse(null);
-            if (item == null || item == Items.AIR) {
-                Postbox.LOGGER.warn("[postbox] outbox gift '{}' is not an item; left out", g.id);
-                continue;
-            }
-            int max = new ItemStack(item).getMaxStackSize();
-            for (int n : Parcels.split(g.count, max, Parcels.MAX_STACKS - (contents.size() - 1))) {
-                contents.add(new ItemStackTemplate(item, n));
-            }
-        }
-        if (contents.size() == 1) {
-            return book;
-        }
-        ItemStack bundle = new ItemStack(Items.BUNDLE);
-        bundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(contents));
-        bundle.set(DataComponents.CUSTOM_NAME, Component.literal("Parcel from " + from)
-                .withStyle(s -> s.withColor(ChatFormatting.GOLD).withItalic(false)));
-        bundle.set(DataComponents.LORE, new ItemLore(List.of(
-                Component.literal("A letter and a gift. Right-click to unpack.")
-                        .withStyle(ChatFormatting.GRAY))));
-        return bundle;
     }
 }

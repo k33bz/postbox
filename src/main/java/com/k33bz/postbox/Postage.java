@@ -1,11 +1,14 @@
 package com.k33bz.postbox;
 
+import java.util.Locale;
+
 /**
  * Pure postage math — no game types, so it unit-tests without a runtime.
  *
  * <p>Cost (emeralds) = base + ceil(chars / charsPerEmerald) + ceil(distance / blocksPerEmerald),
  * or base + chars-part + posteRestanteSurcharge when the recipient has no mailbox. Hand delivery
- * (dropping mail into the recipient's own box) is free and instant.</p>
+ * (dropping mail into the recipient's own box) is free and instant. Mailing an item adds a flat
+ * surcharge, except by hand.</p>
  *
  * <p>No change is given: payment uses loose emeralds first, then emerald blocks (worth 9). Every
  * overpaid emerald HALVES the remaining delivery delay — a block split that overpays counts as
@@ -71,5 +74,13 @@ public final class Postage {
                 : posteRestanteDeliverySeconds;
         double halved = seconds / Math.pow(2.0, Math.max(0, Math.min(62, overpaidEmeralds)));
         return (long) (halved * 1000.0);
+    }
+
+    /** A travel time as players read it: {@code 45s}, {@code 10m 00s}, {@code 2h 05m}. */
+    public static String eta(long ms) {
+        long s = Math.max(0, ms / 1000);
+        return s >= 3600 ? String.format(Locale.ROOT, "%dh %02dm", s / 3600, (s % 3600) / 60)
+                : s >= 60 ? String.format(Locale.ROOT, "%dm %02ds", s / 60, s % 60)
+                : s + "s";
     }
 }

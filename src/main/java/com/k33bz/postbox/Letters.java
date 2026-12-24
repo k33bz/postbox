@@ -12,15 +12,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Letters are WRITTEN_BOOK / WRITABLE_BOOK item stacks — nothing else mails. Message length
- * (for postage) is the total characters across pages.
+ * Letters are WRITTEN_BOOK / WRITABLE_BOOK item stacks. Anything else travels in a parcel next to
+ * one ({@link ItemMail}). Message length (for postage) is the total characters across pages.
  */
 public final class Letters {
     private Letters() {
     }
-
-    /** Characters per page when a typed postcard message is folded into a book. */
-    private static final int PAGE_CHARS = 640;
 
     public static boolean isLetter(ItemStack stack) {
         return stack.is(Items.WRITTEN_BOOK) || stack.is(Items.WRITABLE_BOOK);
@@ -28,31 +25,26 @@ public final class Letters {
 
     /** Total characters across all pages (0 for non-books). */
     public static int chars(ItemStack stack) {
+        return pages(stack).stream().mapToInt(String::length).sum();
+    }
+
+    /** The text of every page (empty for non-books). */
+    public static List<String> pages(ItemStack stack) {
         WrittenBookContent written = stack.get(DataComponents.WRITTEN_BOOK_CONTENT);
         if (written != null) {
-            int n = 0;
-            for (Component page : written.getPages(false)) {
-                n += page.getString().length();
-            }
-            return n;
+            return written.getPages(false).stream().map(Component::getString).toList();
         }
         WritableBookContent writable = stack.get(DataComponents.WRITABLE_BOOK_CONTENT);
         if (writable != null) {
-            return writable.getPages(false).mapToInt(String::length).sum();
+            return writable.getPages(false).toList();
         }
-        return 0;
+        return List.of();
     }
 
     /** A typed postcard: message folded into a signed book authored by the sender. */
     public static ItemStack postcard(String senderName, String message) {
-        List<String> pages = new ArrayList<>();
-        for (int i = 0; i < message.length(); i += PAGE_CHARS) {
-            pages.add(message.substring(i, Math.min(message.length(), i + PAGE_CHARS)));
-        }
-        if (pages.isEmpty()) {
-            pages.add("");
-        }
-        return writtenBook("Postcard", senderName, pages);
+        List<String> pages = LetterText.fold(message);
+        return writtenBook("Postcard", senderName, pages.isEmpty() ? List.of("") : pages);
     }
 
     /** Build a signed written book. */

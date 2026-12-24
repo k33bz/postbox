@@ -43,7 +43,7 @@ public class QueueGui extends SimpleGui {
         for (int slot = 0; slot < Mail.INBOX_SIZE; slot++) {
             if (slot < queue.size()) {
                 Mail.Letter letter = queue.get(slot);
-                ItemStack stack = Mail.decodeStack(level, letter.stack);
+                ItemStack stack = Mail.unpack(level.registryAccess(), letter);
                 GuiElementBuilder el = stack.isEmpty()
                         ? new GuiElementBuilder(Items.PAPER)
                                 .setName(Component.literal("Unreadable letter").withStyle(ChatFormatting.GRAY))
@@ -86,7 +86,7 @@ public class QueueGui extends SimpleGui {
             return true; // already gone: redraw
         }
         ServerLevel level = (ServerLevel) player.level();
-        ItemStack stack = Mail.decodeStack(level, letter.stack);
+        ItemStack stack = Mail.unpack(level.registryAccess(), letter);
         if (stack.isEmpty()) {
             return false;
         }
@@ -94,6 +94,7 @@ public class QueueGui extends SimpleGui {
         if (!player.getInventory().add(stack)) {
             level.addFreshEntity(new ItemEntity(level, player.getX(), player.getY() + 0.4, player.getZ(), stack));
         }
+        Mail.savePlayer(player);
         Mail.save();
         return true;
     }

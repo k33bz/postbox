@@ -2,6 +2,7 @@ package com.k33bz.postbox;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
@@ -21,7 +22,7 @@ import org.slf4j.LoggerFactory;
  * Postbox — an in-game mail system, entirely server-side (vanilla clients connect with no
  * mods): Rainbow Mailboxes raised on end rods, letters that are real book items, emerald
  * postage, delivery that takes time proportional to distance, express wandering-trader
- * couriers, and Lost Mail loot from slain traders.
+ * couriers, pen pals who write back, and Lost Mail loot from slain traders.
  */
 public class Postbox implements ModInitializer {
     public static final String MOD_ID = "postbox";
@@ -44,6 +45,7 @@ public class Postbox implements ModInitializer {
         registerJoinNotice();
         registerTraderLoot();
         registerStrayCourierCleanup();
+        ServerLifecycleEvents.SERVER_STARTED.register(Achievements::reportLoaded);
 
         var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
         String version = loader.getModContainer(MOD_ID)
@@ -100,7 +102,9 @@ public class Postbox implements ModInitializer {
             }
             sweepCounter = 0;
             Delivery.sweep(server, CONFIG);
-            Outbox.ingest(server, CONFIG);
+            Outbox.ingest(server.registryAccess(), CONFIG);
+            PenPals.sweep(server.registryAccess(), CONFIG); // after the outbox: an outside answer beats the deadline
+            Achievements.sweep(server);
         });
     }
 
@@ -134,8 +138,10 @@ public class Postbox implements ModInitializer {
     }
 
     private void registerJoinNotice() {
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
-                Delivery.notifyOnJoin(handler.player));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            Tutorial.onJoin(handler.player, CONFIG);
+            Delivery.notifyOnJoin(handler.player);
+        });
     }
 
     /**

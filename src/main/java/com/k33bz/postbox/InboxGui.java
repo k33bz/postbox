@@ -42,7 +42,7 @@ public class InboxGui extends SimpleGui {
         for (int slot = 0; slot < Mail.INBOX_SIZE; slot++) {
             if (slot < box.inbox.size()) {
                 Mail.Letter letter = box.inbox.get(slot);
-                ItemStack stack = Mail.decodeStack(level, letter.stack);
+                ItemStack stack = Mail.unpack(level.registryAccess(), letter);
                 GuiElementBuilder el;
                 if (stack.isEmpty()) {
                     el = new GuiElementBuilder(Items.PAPER)
@@ -90,7 +90,7 @@ public class InboxGui extends SimpleGui {
         }
         ServerLevel level = (ServerLevel) player.level();
         Mail.Letter letter = box.inbox.get(index);
-        ItemStack stack = Mail.decodeStack(level, letter.stack);
+        ItemStack stack = Mail.unpack(level.registryAccess(), letter);
         if (stack.isEmpty()) {
             return false; // never destroy a letter we can't materialize
         }
@@ -99,6 +99,7 @@ public class InboxGui extends SimpleGui {
             level.addFreshEntity(new ItemEntity(level,
                     player.getX(), player.getY() + 0.4, player.getZ(), stack));
         }
+        Mail.savePlayer(player);
         backfill(level, box);
         Mailboxes.updateFlag(level, box);
         Mail.save();

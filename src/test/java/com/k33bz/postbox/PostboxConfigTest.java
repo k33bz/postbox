@@ -4,6 +4,9 @@ import com.google.gson.Gson;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * config/postbox.json is hand-edited and every knob feeds the economy or the server tick directly,
@@ -73,5 +76,56 @@ class PostboxConfigTest {
         PostboxConfig cfg = parse("{\"maxQueued\": 50}");
         assertEquals(50, cfg.maxQueued);
         assertEquals(1, cfg.postageBase);
+    }
+
+    @Test
+    void aFileFromBefore020GetsThePenPalAndTheFirstLetter() {
+        PostboxConfig cfg = parse("{\"maxQueued\": 50, \"postageBase\": 2}");
+        assertEquals("Castle", cfg.penPalByName("castle").name);
+        assertEquals("Castle", cfg.penPalById(PenPal.id("Castle")).name);
+        assertTrue(cfg.tutorialEnabled);
+        assertEquals("minecraft:writable_book", cfg.tutorialItems.get(0).id);
+        assertEquals(1, cfg.tutorialItems.get(0).count);
+        assertEquals(300, cfg.tutorialPostageChars);
+        assertTrue(cfg.itemMailEnabled);
+        assertEquals(1, cfg.itemMailSurcharge);
+        assertEquals(32768, cfg.itemMailMaxChars);
+        assertTrue(cfg.problems().isEmpty());
+    }
+
+    @Test
+    void anEmptyPenPalListStaysEmpty() {
+        PostboxConfig cfg = parse("{\"penPals\": []}");
+        assertTrue(cfg.activePenPals().isEmpty());
+        assertNull(cfg.penPalByName("Castle"));
+        assertTrue(parse(new Gson().toJson(cfg)).activePenPals().isEmpty(), "also after postbox rewrote the file");
+        assertTrue(parse("{\"penPals\": null}").activePenPals().isEmpty());
+    }
+
+    @Test
+    void whatAnAdminWroteStaysInTheFile() {
+        PostboxConfig cfg = parse("{\"penPals\": [{\"name\": \"Old Castle\", \"replyPages\": [\"mine\"]},"
+                + " {\"name\": \"Rook\", \"enabled\": false}, {\"name\": \"Queen\"}]}");
+        assertEquals(1, cfg.activePenPals().size());
+        assertEquals("Queen", cfg.activePenPals().get(0).name);
+        assertNull(cfg.penPalByName("Rook"));
+        assertEquals(1, cfg.problems().size());
+        String written = new Gson().toJson(cfg);
+        assertTrue(written.contains("Old Castle") && written.contains("mine") && written.contains("Rook"));
+        assertFalse(written.contains("activePenPals") || written.contains("problems"));
+    }
+
+    @Test
+    void theNewKnobsAreClamped() {
+        PostboxConfig cfg = parse("{\"itemMailSurcharge\": -3, \"itemMailMaxChars\": 1, \"tutorialPostageChars\": -1,"
+                + " \"tutorialItems\": null, \"tutorialSkipNames\": null}");
+        assertEquals(0, cfg.itemMailSurcharge);
+        assertEquals(256, cfg.itemMailMaxChars);
+        assertEquals(0, cfg.tutorialPostageChars);
+        assertTrue(cfg.tutorialItems.isEmpty());
+        assertTrue(cfg.tutorialSkipNames.isEmpty());
+        cfg = parse("{\"itemMailSurcharge\": 99999, \"itemMailMaxChars\": 99999999}");
+        assertEquals(10_000, cfg.itemMailSurcharge);
+        assertEquals(1_000_000, cfg.itemMailMaxChars);
     }
 }

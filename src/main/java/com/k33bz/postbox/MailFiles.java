@@ -1,6 +1,7 @@
 package com.k33bz.postbox;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,10 +39,14 @@ public final class MailFiles {
         }
     }
 
-    /** Write {@code content} to {@code file} via a temp file + atomic move (plain replace as fallback). */
+    /**
+     * Write {@code content} to {@code file} via a temp file + atomic move (plain replace as fallback).
+     * Encoded with {@code getBytes}, which replaces a lone surrogate: {@code Files.writeString} throws
+     * on one, so a single letter with half an emoji in it used to stop every later save of the store.
+     */
     public static void writeAtomically(Path file, String content) throws IOException {
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, content);
+        Files.write(tmp, content.getBytes(StandardCharsets.UTF_8));
         try {
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (AtomicMoveNotSupportedException e) {

@@ -67,4 +67,12 @@ class PostageTest {
         // ... unless someone overpays hard
         assertTrue(Postage.deliveryDelayMs(false, false, 0, 1.0, 10, 600, 4) < 40_000L);
     }
+
+    @Test
+    void etaReadsLikeATime() {
+        assertEquals("0s", Postage.eta(-5));
+        assertEquals("10s", Postage.eta(10_999));
+        assertEquals("10m 00s", Postage.eta(600_000));
+        assertEquals("2h 05m", Postage.eta(7_500_000));
+    }
 }

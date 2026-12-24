@@ -7,6 +7,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * GSON-backed config, written to {@code config/postbox.json} on first run.
@@ -43,6 +45,31 @@ public class PostboxConfig {
     /** Per-player queue cap; sends beyond it are rejected up front (mail is never dropped). */
     public int maxQueued = 100;
 
+    // --- items in player mail ---
+    /** Whether players may mail the stack in their hand, as a parcel. */
+    public boolean itemMailEnabled = true;
+    /** Added to the postage of a letter that carries an item (not to hand delivery). */
+    public int itemMailSurcharge = 1;
+    /** Largest item accepted, in characters of its stored form: a bundle full of books adds up. */
+    public int itemMailMaxChars = 32768;
+
+    // --- pen pals ---
+    /** Correspondents who are not players and answer letters. An empty list means none. */
+    public List<PenPal> penPals = new ArrayList<>(List.of(new PenPal("Castle")));
+
+    // --- the first letter ---
+    /** Mail every player the "How to Send Mail" letter once, on join. */
+    public boolean tutorialEnabled = true;
+    /** What comes with it. */
+    public List<Gift> tutorialItems = new ArrayList<>(List.of(new Gift("minecraft:writable_book", 1)));
+    /** It also holds the postage for a letter of this many characters to the first pen pal; 0 = none. */
+    public int tutorialPostageChars = 300;
+    /** At most this many first letters an hour, all players together; the others get it on a later
+     *  join. Keeps an offline-mode server from paying out for every made-up name. 0 = no limit. */
+    public int tutorialMaxPerHour = 30;
+    /** Player names that do not get it (bots); a trailing * matches a prefix. */
+    public List<String> tutorialSkipNames = new ArrayList<>();
+
     // --- express courier scene ---
     /** Master switch for the wandering-trader delivery theater (never gates real delivery). */
     public boolean courierSceneEnabled = true;
@@ -60,6 +87,12 @@ public class PostboxConfig {
 
     // ------------------------------------------------------------------
 
+    /** The usable, enabled entries of {@link #penPals}. The list itself is never edited: what an
+     *  admin wrote stays in the file, also the entries that are ignored. */
+    private transient List<PenPal> activePenPals = List.of();
+    /** Why entries were ignored, one line each, for the log. */
+    private transient List<String> problems = List.of();
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     private static Path path() {
@@ -73,6 +106,7 @@ public class PostboxConfig {
                 PostboxConfig cfg = GSON.fromJson(Files.readString(file), PostboxConfig.class);
                 if (cfg != null) {
                     cfg.sanitize();
+                    cfg.problems.forEach(p -> Postbox.LOGGER.warn("[postbox] config: {}", p));
                     cfg.save(); // write back so new knobs appear in the file
                     return cfg;
                 }
@@ -87,6 +121,7 @@ public class PostboxConfig {
             }
         }
         PostboxConfig cfg = new PostboxConfig();
+        cfg.sanitize();
         cfg.save();
         return cfg;
     }
@@ -110,6 +145,47 @@ public class PostboxConfig {
         traderMailChance = clamp(traderMailChance, 0, 1, 0.35);
         sweepIntervalTicks = Math.clamp(sweepIntervalTicks, 1, 1200);
         systemMailDelayMs = Math.clamp(systemMailDelayMs, 0L, WEEK_SECONDS * 1000L);
+        itemMailSurcharge = Math.clamp(itemMailSurcharge, 0, 10_000);
+        itemMailMaxChars = Math.clamp(itemMailMaxChars, 256, 1_000_000);
+        tutorialPostageChars = Math.clamp(tutorialPostageChars, 0, 100_000);
+        tutorialMaxPerHour = Math.clamp(tutorialMaxPerHour, 0, 100_000);
+        tutorialItems = tutorialItems == null ? new ArrayList<>() : tutorialItems;
+        tutorialSkipNames = tutorialSkipNames == null ? new ArrayList<>() : tutorialSkipNames;
+        penPals = penPals == null ? new ArrayList<>() : penPals;
+        problems = new ArrayList<>();
+        List<PenPal> usable = PenPal.usable(penPals, problems);
+        usable.forEach(PenPal::sanitize);
+        activePenPals = usable.stream().filter(p -> p.enabled).toList();
+    }
+
+    /** The pen pals who answer letters, in config order. */
+    public List<PenPal> activePenPals() {
+        return activePenPals;
+    }
+
+    /** The {@link #penPals} entries that were ignored, one line each. */
+    public List<String> problems() {
+        return problems;
+    }
+
+    /** The active pen pal of that name (upper and lower case are the same name), or null. */
+    public PenPal penPalByName(String name) {
+        for (PenPal p : activePenPals) {
+            if (p.name.equalsIgnoreCase(name)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    /** The active pen pal with that mail id, or null. */
+    public PenPal penPalById(String id) {
+        for (PenPal p : activePenPals) {
+            if (PenPal.id(p.name).equals(id)) {
+                return p;
+            }
+        }
+        return null;
     }
 
     private static final int WEEK_SECONDS = 7 * 24 * 3600;

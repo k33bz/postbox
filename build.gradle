@@ -34,7 +34,8 @@ dependencies {
     // sgui — standalone server-side GUI library (vanilla-client compatible, no Polymer needed).
     include(implementation("eu.pb4:sgui:${project.sgui_version}"))
 
-    // Pure-logic unit tests (Postage) — no game runtime required.
+    // Unit tests. Most are pure logic; the ones on item stacks load the game's registries (TestGame),
+    // but no world and no server.
     testImplementation platform('org.junit:junit-bom:5.11.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -42,6 +43,7 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    workingDir = temporaryDir // the game's logger writes logs/ there
 }
 
 processResources {

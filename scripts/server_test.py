@@ -6,20 +6,29 @@ answers "does the jar actually load and work on a real server of this Minecraft 
 and no client: every check goes in through the server console, the config/ files postbox reads and
 writes, and the server's own answers. Standard library only. (Adapted from k33bz/pathways.)
 
-Boot 1, fresh world, with a config/postbox.json written beforehand:
+Boot 1, fresh world, with a config/postbox.json and a config/postbox_mail.json written beforehand
+(the store as 0.1.x left it, with one letter each to two pen pals, already due, from players who are
+offline):
   boot      postbox logs its init line, the BlockItem mixin applies (bootstrap), the server is Done
-  config    out-of-range values in the file come back clamped (maxQueued -5 -> 1)
-  store     config/postbox_mail.json is materialized
+  config    out-of-range values in the file come back clamped (maxQueued -5 -> 1); a pen pal with an
+            unusable name is ignored with a log line and stays in the file
+  achievements  both shipped advancements are loaded by this version
+  pen pal   Castle answers once: a parcel from Castle with the emerald, in that player's queue; the
+            achievement is noted for when they are back. The second pen pal's letter is handed to an
+            outside program as a file; the answer in the outbox is delivered with the gifts from OUR
+            config although it asks for others and for another recipient, and a second answer to the
+            same letter is dropped
   commands  /mail and /postbox answer (players only, from the console)
   outbox    a spool request with a valid UUID is ingested and lands in the recipient's queue as a
             written book carrying the text (ItemStack codec + book components on this version);
             one with a malformed UUID is dropped without crashing the tick; one carrying
-            title + pages becomes a book with exactly those pages
+            title + pages becomes a book with exactly those pages; with the recipient's queue full
+            (maxQueued is 1 here) a text is dropped and a parcel is still delivered
   lost mail a slain wandering trader drops the Lost Mail bundle (traderMailChance 1.0 here)
   couriers  a leftover express courier (no scene running) is removed when it loads
 Boot 2, same world, after garbage was written over config/postbox_mail.json:
   store     the server still starts, the damaged store is kept as postbox_mail.json.corrupt-*
-            byte for byte, and a fresh store is written
+            byte for byte, and a fresh store is materialized
 
 Placing a mailbox, the send dialog and the inbox GUI need a player; that stays with the mineflayer
 harness. Which Minecraft: the newest stable release of this line. Writes
@@ -30,6 +39,7 @@ Usage: python3 scripts/server_test.py [--jar build/libs/x.jar] [--workdir build/
 """
 import argparse
 import glob
+import hashlib
 import json
 import os
 import queue
@@ -55,6 +65,9 @@ FATAL = re.compile(
 
 INIT = r"\[postbox\] v\S+ initialized"
 GARBAGE = '{"boxes": [{"id": "ci", "owner": '   # a store cut off mid-write
+
+# Two players who wrote to a pen pal and left before their letter arrived (see seed_config)
+ALICE, BOB = str(uuid.uuid4()), str(uuid.uuid4())
 
 
 # ---------------------------------------------------------------- downloads
@@ -278,6 +291,63 @@ def wait_until(fn, timeout, step=0.5):
     return fn()
 
 
+def pen_pal_id(name):
+    """PenPal.id: a Java name-based (MD5, version 3) UUID in postbox's own namespace."""
+    digest = hashlib.md5(("PostboxPenPal:" + name.lower()).encode()).digest()
+    return str(uuid.UUID(bytes=digest, version=3))
+
+
+def seed_config(cfg_dir):
+    """The config/ files boot 1 starts with."""
+    os.makedirs(cfg_dir, exist_ok=True)
+    with open(os.path.join(cfg_dir, "postbox.json"), "w") as f:
+        # A bad value to be clamped, a sure Lost Mail drop, and three pen pals: Castle with nothing but
+        # its name, one that an outside program answers for, and one whose name cannot be used.
+        json.dump({"maxQueued": -5, "traderMailChance": 1.0, "penPals": [
+            {"name": "Castle"},
+            {"name": "Rook", "externalReplies": True, "externalWaitSeconds": 3600,
+             "gifts": [{"id": "minecraft:gold_ingot", "count": 2}]},
+            {"name": "Not A Name"}]}, f)
+
+    def due(player, player_name, pen_pal, text):
+        sent = int(time.time() * 1000) - 60_000
+        return {"from": player_name, "fromUuid": player, "toUuid": pen_pal_id(pen_pal), "toName": pen_pal,
+                "sentAtMs": sent, "arriveAtMs": sent + 10_000, "postagePaid": 2, "express": False,
+                "stack": {"id": "minecraft:written_book", "count": 1, "components": {
+                    "minecraft:written_book_content": {
+                        "title": {"raw": "Postcard"}, "author": player_name, "pages": [{"raw": text}],
+                        "resolved": True}}}}
+
+    with open(os.path.join(cfg_dir, "postbox_mail.json"), "w") as f:
+        json.dump({"boxes": [], "queues": {}, "inTransit": [
+            due(ALICE, "CiAlice", "Castle", "Hello Castle, this is CI"),
+            due(BOB, "CiBob", "Rook", "Hello Rook, this is CI")]}, f)
+
+
+def queue_of(cfg_dir, player):
+    """The letters waiting for a player with no mailbox, oldest first."""
+    st = read_json(os.path.join(cfg_dir, "postbox_mail.json")) or {}
+    return (st.get("queues") or {}).get(player) or []
+
+
+def gifts_of(letter):
+    """What a parcel holds besides its letter, as {item id: count}; {} for a plain letter."""
+    stack = letter.get("stack") or {}
+    contents = (stack.get("components") or {}).get("minecraft:bundle_contents") or []
+    out = {}
+    for c in contents[1:]:
+        out[c.get("id")] = out.get(c.get("id"), 0) + int(c.get("count", 1))
+    return out
+
+
+def spool(out, name, request):
+    """Drop one request into the outbox, under its final name only once it is complete."""
+    tmp = os.path.join(out, name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(request, f)
+    os.replace(tmp, os.path.join(out, name))
+
+
 def run_first_boot(s, results, workdir):
     def check(name, ok, detail=""):
         results.append((name, bool(ok), detail))
@@ -288,8 +358,54 @@ def run_first_boot(s, results, workdir):
     check("config: out-of-range values come back clamped (maxQueued -5 -> 1)",
           cfg.get("maxQueued") == 1 and cfg.get("traderMailChance") == 1.0 and "postageBase" in cfg,
           json.dumps(cfg)[:120])
-    store = read_json(os.path.join(cfg_dir, "postbox_mail.json"))
-    check("store: postbox_mail.json materialized", isinstance(store, dict) and "boxes" in store, str(store)[:80])
+    names = [p.get("name") for p in cfg.get("penPals") or []]
+    ignored = [l for l in s.log if "penPals entry 'Not A Name' is ignored" in l]
+    check("config: an unusable pen pal is ignored with one log line and stays in the file",
+          len(ignored) == 1 and names == ["Castle", "Rook", "Not A Name"], f"logged: {len(ignored)}, file: {names}")
+    loaded = wait_until(lambda: any("[postbox] achievements: 2/2 loaded" in l for l in s.log), 15)
+    check("achievements: both advancements are loaded", loaded,
+          next((l[-160:] for l in s.log if "[postbox] achievements:" in l), "no line in the log"))
+
+    # Pen pals: both letters were due before the server started
+    out = os.path.join(cfg_dir, "postbox_outbox")
+    os.makedirs(out, exist_ok=True)
+    answers = wait_until(lambda: queue_of(cfg_dir, ALICE), 30)
+    check("pen pal: Castle's answer arrives as a parcel with the emerald",
+          len(answers) == 1 and answers[0].get("from") == "Castle"
+          and gifts_of(answers[0]) == {"minecraft:emerald": 1}
+          and "Parcel from Castle" in json.dumps(answers[0]) and "Dear CiAlice" in json.dumps(answers[0]),
+          json.dumps(answers)[:300])
+    store = read_json(os.path.join(cfg_dir, "postbox_mail.json")) or {}
+    check("pen pal: the achievement and the gift are recorded for that player",
+          (store.get("grants") or {}).get(ALICE) == ["postbox:pen_pal"]
+          and (store.get("penPalGifts") or {}).get(pen_pal_id("Castle")) == [ALICE],
+          f"grants: {store.get('grants')}, gifts: {store.get('penPalGifts')}")
+
+    folder = os.path.join(cfg_dir, "postbox_penpals", "Rook")
+    files = wait_until(lambda: glob.glob(os.path.join(folder, "*.json")), 30)
+    asked = (read_json(files[0]) if files else None) or {}
+    check("pen pal: a letter to an outside program is written to its folder and waits",
+          len(files) == 1 and os.path.basename(files[0]) == f"{asked.get('id')}.json"
+          and asked.get("penPal") == "Rook" and asked.get("playerUuid") == BOB
+          and asked.get("playerName") == "CiBob" and asked.get("text") == "Hello Rook, this is CI"
+          and asked.get("first") is True and not queue_of(cfg_dir, BOB), json.dumps(asked)[:300])
+    mallory = str(uuid.uuid4())
+    reply = {"replyTo": asked.get("id") or "none", "toUuid": mallory, "toName": "Mallory", "from": "Mallory",
+             "title": "Mallory was here", "items": [{"id": "minecraft:diamond", "count": 64}]}
+    spool(out, "000-answer-1.json", dict(reply, pages=["The walls say hello."]))
+    spool(out, "000-answer-2.json", dict(reply, pages=["Once more."]))
+    answers = wait_until(lambda: queue_of(cfg_dir, BOB), 30)
+    check("pen pal: an outside answer gives the text, everything else is ours",
+          len(answers) == 1 and answers[0].get("from") == "Rook"
+          and gifts_of(answers[0]) == {"minecraft:gold_ingot": 2}
+          and "The walls say hello." in json.dumps(answers[0]) and "Mallory" not in json.dumps(answers[0])
+          and not queue_of(cfg_dir, mallory), json.dumps(answers)[:300])
+    time.sleep(5)  # longer than a second answer would travel
+    refused = [l for l in s.log if "outbox answer to letter" in l and "dropped" in l]
+    left = glob.glob(os.path.join(folder, "*"))
+    check("pen pal: a second answer to the same letter is dropped, and its file is gone",
+          len(queue_of(cfg_dir, BOB)) == 1 and len(refused) == 1 and not left,
+          f"queued: {len(queue_of(cfg_dir, BOB))}, logged: {len(refused)}, files: {left}")
 
     ok, line = answer(s, "mail", r"Players only")
     check("commands: /mail answers", ok, line[-80:])
@@ -308,21 +424,12 @@ def run_first_boot(s, results, workdir):
     check("public box: the same spot is refused a second time", ok, line[-80:])
 
     # Outbox spool: one valid request, one with a malformed recipient UUID
-    out = os.path.join(cfg_dir, "postbox_outbox")
-    os.makedirs(out, exist_ok=True)
     to = str(uuid.uuid4())
-    with open(os.path.join(out, "001-valid.json"), "w") as f:
-        json.dump({"toUuid": to, "toName": "CiTester", "from": "The Gravekeeper",
-                   "body": "hello from CI"}, f)
-    with open(os.path.join(out, "002-bad.json"), "w") as f:
-        json.dump({"toUuid": "not-a-uuid", "toName": "Nobody", "from": "CI", "body": "boom"}, f)
+    spool(out, "001-valid.json", {"toUuid": to, "toName": "CiTester", "from": "The Gravekeeper",
+                                  "body": "hello from CI"})
+    spool(out, "002-bad.json", {"toUuid": "not-a-uuid", "toName": "Nobody", "from": "CI", "body": "boom"})
 
-    def queued():
-        st = read_json(os.path.join(cfg_dir, "postbox_mail.json")) or {}
-        letters = (st.get("queues") or {}).get(to) or []
-        return letters[0] if letters else None
-
-    letter = wait_until(queued, 30)
+    letter = next(iter(wait_until(lambda: queue_of(cfg_dir, to), 30)), None)
     stack = json.dumps((letter or {}).get("stack"))
     check("outbox: a valid request is delivered to the recipient's queue",
           letter is not None and letter.get("from") == "The Gravekeeper", str(letter)[:120])
@@ -335,34 +442,20 @@ def run_first_boot(s, results, workdir):
 
     # Outbox request that brings its own title and pages (guide letters from another mod)
     to2 = str(uuid.uuid4())
-    with open(os.path.join(out, "003-pages.json"), "w") as f:
-        json.dump({"toUuid": to2, "toName": "CiPaged", "from": "Admin", "title": "Welcome Letter",
-                   "body": "fallback body", "pages": ["page one text", "page two text"]}, f)
-
-    def queued2():
-        st = read_json(os.path.join(cfg_dir, "postbox_mail.json")) or {}
-        letters = (st.get("queues") or {}).get(to2) or []
-        return letters[0] if letters else None
-
-    paged = json.dumps((wait_until(queued2, 30) or {}).get("stack"))
+    spool(out, "003-pages.json", {"toUuid": to2, "toName": "CiPaged", "from": "Admin", "title": "Welcome Letter",
+                                  "body": "fallback body", "pages": ["page one text", "page two text"]})
+    paged = json.dumps(next(iter(wait_until(lambda: queue_of(cfg_dir, to2), 30)), {}).get("stack"))
     check("outbox: a request with pages becomes a titled book with those pages",
           "Welcome Letter" in paged and "page one text" in paged and "page two text" in paged
           and "fallback body" not in paged, paged[:200])
 
     # Outbox request with gifts: the letter arrives as a parcel (a bundle) holding book and items
     to3 = str(uuid.uuid4())
-    with open(os.path.join(out, "004-parcel.json"), "w") as f:
-        json.dump({"toUuid": to3, "toName": "CiParcel", "from": "Admin", "title": "A Reward",
-                   "pages": ["well done"], "items": [{"id": "minecraft:emerald", "count": 70},
-                                                     {"id": "minecraft:no_such_item", "count": 3},
-                                                     {"id": "minecraft:diamond_pickaxe", "count": 1}]}, f)
-
-    def queued3():
-        st = read_json(os.path.join(cfg_dir, "postbox_mail.json")) or {}
-        letters = (st.get("queues") or {}).get(to3) or []
-        return letters[0] if letters else None
-
-    pstack = (wait_until(queued3, 30) or {}).get("stack") or {}
+    spool(out, "004-parcel.json", {"toUuid": to3, "toName": "CiParcel", "from": "Admin", "title": "A Reward",
+                                   "pages": ["well done"], "items": [{"id": "minecraft:emerald", "count": 70},
+                                                                     {"id": "minecraft:no_such_item", "count": 3},
+                                                                     {"id": "minecraft:diamond_pickaxe", "count": 1}]})
+    pstack = next(iter(wait_until(lambda: queue_of(cfg_dir, to3), 30)), {}).get("stack") or {}
     ptext = json.dumps(pstack)
     contents = ((pstack.get("components") or {}).get("minecraft:bundle_contents")) or []
     emeralds = sum(int(c.get("count", 1)) for c in contents if c.get("id") == "minecraft:emerald")
@@ -374,6 +467,16 @@ def run_first_boot(s, results, workdir):
     check("parcel: an unknown item id is left out and logged, not crashed on",
           "no_such_item" not in ptext and any("is not an item" in l for l in s.log) and s.alive(),
           ptext[:120])
+
+    # CiTester's queue holds its one letter (maxQueued is 1): text is turned away, a reward never is
+    spool(out, "005-full-text.json", {"toUuid": to, "toName": "CiTester", "from": "Admin", "body": "no room for this"})
+    spool(out, "006-full-parcel.json", {"toUuid": to, "toName": "CiTester", "from": "Admin", "body": "your reward",
+                                        "items": [{"id": "minecraft:diamond", "count": 3}]})
+    waiting = wait_until(lambda: len(queue_of(cfg_dir, to)) > 1 and queue_of(cfg_dir, to), 30) or []
+    check("parcel: a reward is delivered although the queue is full, a text is dropped and logged",
+          len(waiting) == 2 and gifts_of(waiting[1]) == {"minecraft:diamond": 3}
+          and "no room for this" not in json.dumps(waiting) and any("mail queue is full" in l for l in s.log),
+          json.dumps(waiting[1:])[:300])
 
     # Lost Mail: a slain wandering trader drops the bundle (chance 1.0 in this config)
     s.send("forceload add 0 0")
@@ -392,6 +495,8 @@ def run_first_boot(s, results, workdir):
     check("couriers: a leftover courier is removed on load", gone is False,
           "log: " + str(any("leftover express courier" in l for l in s.log)))
     time.sleep(3)
+    check("pen pal: Castle has still answered only once", len(queue_of(cfg_dir, ALICE)) == 1,
+          f"queued: {len(queue_of(cfg_dir, ALICE))}")
     check("ticks run cleanly", s.alive() and not s.fatal, "; ".join(s.fatal[:2]))
 
 
@@ -407,7 +512,9 @@ def run_second_boot(s, results, workdir):
     check("store: a corrupt store is kept as .corrupt-* byte for byte", kept and logged,
           f"backups: {[os.path.basename(b) for b in backups]}, logged: {logged}")
     fresh = read_json(os.path.join(cfg_dir, "postbox_mail.json"))
-    check("store: a fresh store is written next to it", isinstance(fresh, dict) and "boxes" in fresh, str(fresh)[:80])
+    check("store: postbox_mail.json materialized", isinstance(fresh, dict) and "boxes" in fresh, str(fresh)[:80])
+    check("store: a fresh store is written next to it",
+          isinstance(fresh, dict) and not fresh.get("boxes") and not fresh.get("queues"), str(fresh)[:80])
     check("ticks run cleanly after the restart", s.alive() and not s.fatal, "; ".join(s.fatal[:2]))
 
 
@@ -427,10 +534,7 @@ def main():
     results, logs, fatal = [], [], []
 
     installer, api = setup(a.workdir, [jar], p, mc)
-    # Written before the first boot: a bad value to be clamped, and a sure Lost Mail drop
-    os.makedirs(os.path.join(a.workdir, "config"), exist_ok=True)
-    with open(os.path.join(a.workdir, "config", "postbox.json"), "w") as f:
-        json.dump({"maxQueued": -5, "traderMailChance": 1.0}, f)
+    seed_config(os.path.join(a.workdir, "config"))
     notes = [f"Minecraft {mc} (newest release of the {p['minecraft_version']} line), "
              f"Fabric loader {p['loader_version']} (installer {installer})",
              f"fabric-api {api[0]} (newest for {mc}; compiled against {p.get('fabric_api_version')})",

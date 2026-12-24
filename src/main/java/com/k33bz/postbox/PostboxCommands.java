@@ -17,7 +17,8 @@ import java.util.Locale;
  * <ul>
  *   <li>{@code /mail check} — inbox/queue counts + in-transit letters with ETA (permission 0).</li>
  *   <li>{@code /postbox send|filter} — permission-0 backends for the send dialog's buttons
- *       (templated input values land here via $(key) substitution).</li>
+ *       (templated input values land here via $(key) substitution):
+ *       {@code send <recipient> <extra> <message|item|book> [message]}, see {@link SendKind}.</li>
  *   <li>{@code /postbox testsend <recipient> [extraPostage]} — permission-0, session-free send
  *       twin: mails the held book via the same {@link Sender#send} economy path (for headless
  *       drivers that cannot open the dialog).</li>
@@ -103,7 +104,7 @@ public final class PostboxCommands {
      * Session-free send backend. Resolves the sender's OWN mailbox as the origin (the dialog uses
      * the box you stood at; a bot has no session, so its own box is the natural origin — this also
      * makes mailing yourself a hand-delivery, exactly as the dialog would). Then defers entirely to
-     * {@link Sender#send} with {@code useHeldBook = true}, so every economy rule is enforced
+     * {@link Sender#send} with {@link SendKind#BOOK}, so every economy rule is enforced
      * unchanged: postage calc, emerald/emerald-block payment, insufficient-funds reject WITHOUT
      * consuming, overpay express (halved delay), free instant hand delivery, and poste restante.
      */
@@ -117,8 +118,8 @@ public final class PostboxCommands {
             return 0;
         }
         String recipient = StringArgument.getString(ctx, "recipient");
-        // useHeldBook = true, message = "" — the letter is the written/writable book in main hand.
-        return Sender.send(player, fromBox, recipient, Math.max(0, extraPostage), true,
+        // The letter is the written/writable book in the main hand, never another item.
+        return Sender.send(player, fromBox, recipient, extraPostage, SendKind.BOOK,
                 "", Postbox.CONFIG) ? 1 : 0;
     }
 
@@ -218,7 +219,7 @@ public final class PostboxCommands {
             inTransit++;
             if (inTransit <= 5) {
                 transit.append(String.format(Locale.ROOT, "\n  from %s — arrives in %s%s",
-                        l.from, Sender.eta(l.arriveAtMs - now), l.express ? " (express)" : ""));
+                        l.from, Postage.eta(l.arriveAtMs - now), l.express ? " (express)" : ""));
             }
         }
         if (inTransit > 5) {
@@ -243,10 +244,12 @@ public final class PostboxCommands {
             return 0;
         }
         String recipient = StringArgument.getString(ctx, "recipient");
-        int extra = (int) Math.round(parseDouble(StringArgument.getString(ctx, "extra")));
-        boolean book = Boolean.parseBoolean(StringArgument.getString(ctx, "book"));
-        return Sender.send(player, usingBox, recipient, Math.max(0, extra), book,
-                message, Postbox.CONFIG) ? 1 : 0;
+        // Clamped before the cast: a huge number used to wrap round to a negative total, which was free
+        int extra = Math.clamp(Math.round(parseDouble(StringArgument.getString(ctx, "extra"))),
+                0, Sender.MAX_EXTRA);
+        SendKind kind = SendKind.parse(StringArgument.getString(ctx, "book"));
+        return Sender.send(player, usingBox, recipient, extra, kind,
+                LetterText.typed(message), Postbox.CONFIG) ? 1 : 0;
     }
 
     private static int filter(CommandContext<CommandSourceStack> ctx, String search) {
@@ -260,7 +263,7 @@ public final class PostboxCommands {
                     .withStyle(ChatFormatting.RED));
             return 0;
         }
-        SendDialog.open(player, usingBox, search);
+        SendDialog.open(player, usingBox, search.trim());
         return 1;
     }
 
